@@ -6,6 +6,19 @@ const { Pool } = pkg;
 
 // Function to create a new connection pool.
 export const createPool = () => {
+  if (process.env.DATABASE_URL) {
+    const useSsl =
+      process.env.DATABASE_SSL === 'true' ||
+      (!process.env.DATABASE_URL.includes('localhost') &&
+        !process.env.DATABASE_URL.includes('127.0.0.1') &&
+        process.env.DATABASE_SSL !== 'false');
+    return new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: useSsl ? { rejectUnauthorized: false } : false,
+      connectionTimeoutMillis: 15000,
+    });
+  }
+
   return new Pool({
     host: process.env.SQL_HOST,
     user: process.env.SQL_USER,

@@ -21,19 +21,66 @@ async function startServer() {
   // Body parser middleware
   app.use(express.json({ limit: "5mb" }));
 
-  // Ensure additive schema updates exist on live Cloud SQL deployments
+  // Ensure database tables & additive schema updates exist on live deployments
   const ensureSchemaReady = async () => {
-    if (!process.env.SQL_HOST) return;
+    if (!process.env.SQL_HOST && !process.env.DATABASE_URL) return;
     try {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS users (
+          id serial PRIMARY KEY,
+          uid text NOT NULL UNIQUE,
+          email text NOT NULL,
+          is_seeded boolean NOT NULL DEFAULT false,
+          is_store_seeded boolean NOT NULL DEFAULT false,
+          website_url text,
+          created_at timestamp DEFAULT now()
+        );
+      `);
       await db.execute(sql`
         ALTER TABLE users
         ADD COLUMN IF NOT EXISTS is_store_seeded boolean NOT NULL DEFAULT false;
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS purchases (
+          id text PRIMARY KEY,
+          user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          date text NOT NULL,
+          quantity double precision NOT NULL,
+          supplier text NOT NULL,
+          cost_per_ton double precision,
+          notes text,
+          status text NOT NULL DEFAULT 'delivered',
+          created_at timestamp DEFAULT now()
+        );
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS production (
+          id text PRIMARY KEY,
+          user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          date text NOT NULL,
+          line1 double precision NOT NULL,
+          line2 double precision NOT NULL,
+          line3 double precision NOT NULL,
+          raw_consumed double precision,
+          yield_percent double precision,
+          product_spec text,
+          notes text,
+          created_at timestamp DEFAULT now()
+        );
       `);
       await db.execute(sql`
         ALTER TABLE production
         ADD COLUMN IF NOT EXISTS raw_consumed double precision,
         ADD COLUMN IF NOT EXISTS yield_percent double precision,
         ADD COLUMN IF NOT EXISTS product_spec text;
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS team_members (
+          id serial PRIMARY KEY,
+          owner_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          member_email text NOT NULL,
+          created_at timestamp DEFAULT now()
+        );
       `);
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS store_shelves (
@@ -62,7 +109,7 @@ async function startServer() {
           created_at timestamp DEFAULT now()
         );
       `);
-      console.log("Cloud SQL schema verified/updated.");
+      console.log("PostgreSQL / Cloud SQL schema verified/updated.");
     } catch (err) {
       console.warn("Schema auto-migration check skipped/failed:", err);
     }
